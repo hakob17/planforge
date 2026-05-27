@@ -1,0 +1,51 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id             String    @id @default(uuid())
+  externalAuthId String    @unique @map("external_auth_id")
+  email          String
+  createdAt      DateTime  @default(now()) @map("created_at")
+  plans          Plan[]
+
+  @@map("users")
+}
+
+model Plan {
+  id        String     @id @default(uuid())
+  userId    String     @map("user_id")
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prompt    String
+  title     String
+  summary   String
+  status    String     // PENDING, GENERATING, READY, FAILED
+  model     String     // e.g. "gpt-4o-mini"
+  rawPlan   Json       @map("raw_plan")
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+  items     PlanItem[]
+
+  @@map("plans")
+}
+
+model PlanItem {
+  id          String    @id @default(uuid())
+  planId      String    @map("plan_id")
+  plan        Plan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+  ordinal     Int
+  groupLabel  String    @map("group_label") // e.g. "Week 1", "Day 3"
+  type        String    // task, read, milestone
+  title       String
+  detail      String
+  resources   Json      // Array of { label: string, query: string }
+  completed   Boolean   @default(false)
+  completedAt DateTime? @map("completed_at")
+
+  @@map("plan_items")
+}
