@@ -18,34 +18,60 @@ model User {
 }
 
 model Plan {
-  id        String     @id @default(uuid())
-  userId    String     @map("user_id")
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  prompt    String
-  title     String
-  summary   String
-  status    String     // PENDING, GENERATING, READY, FAILED
-  model     String     // e.g. "gpt-4o-mini"
-  rawPlan   Json       @map("raw_plan")
-  createdAt DateTime   @default(now()) @map("created_at")
-  updatedAt DateTime   @updatedAt @map("updated_at")
-  items     PlanItem[]
+  id            String      @id @default(uuid())
+  userId        String      @map("user_id")
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prompt        String
+  title         String
+  summary       String
+  durationLabel String      @map("duration_label")
+  status        String      // ACTIVE, COMPLETED
+  model         String      // e.g. "gpt-4o-mini"
+  rawPlan       Json        @map("raw_plan")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  phases        PlanPhase[]
+  events        PlanEvent[]
 
   @@map("plans")
 }
 
+model PlanPhase {
+  id        String     @id @default(uuid())
+  planId    String     @map("plan_id")
+  plan      Plan       @relation(fields: [planId], references: [id], onDelete: Cascade)
+  ordinal   Int
+  label     String     // e.g. "Week 1", "Phase 2"
+  objective String     // what this phase achieves
+  gate      String     // exit criteria that must hold before the next phase unlocks
+  status    String     // LOCKED, ACTIVE, COMPLETE
+  items     PlanItem[]
+
+  @@map("plan_phases")
+}
+
 model PlanItem {
   id          String    @id @default(uuid())
-  planId      String    @map("plan_id")
-  plan        Plan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+  phaseId     String    @map("phase_id")
+  phase       PlanPhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
   ordinal     Int
-  groupLabel  String    @map("group_label") // e.g. "Week 1", "Day 3"
   type        String    // task, read, milestone
   title       String
   detail      String
   resources   Json      // Array of { label: string, query: string }
-  completed   Boolean   @default(false)
+  status      String    @default("TODO") // TODO, IN_PROGRESS, DONE, SKIPPED
   completedAt DateTime? @map("completed_at")
 
   @@map("plan_items")
+}
+
+model PlanEvent {
+  id        String   @id @default(uuid())
+  planId    String   @map("plan_id")
+  plan      Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  type      String   // PLAN_CREATED, ITEM_STARTED, ITEM_COMPLETED, ITEM_SKIPPED, ITEM_REOPENED, GATE_PASSED, PHASE_UNLOCKED, PLAN_REFINED, PLAN_COMPLETED, PLAN_REOPENED
+  message   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("plan_events")
 }

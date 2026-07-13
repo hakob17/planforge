@@ -6,7 +6,6 @@ const openai = new OpenAI({
 
 export interface GeneratedPlanItem {
   ordinal: number;
-  groupLabel: string;
   type: 'task' | 'read' | 'milestone';
   title: string;
   detail: string;
@@ -16,11 +15,19 @@ export interface GeneratedPlanItem {
   }>;
 }
 
+export interface GeneratedPhase {
+  ordinal: number;
+  label: string;
+  objective: string;
+  gate: string;
+  items: GeneratedPlanItem[];
+}
+
 export interface GeneratedPlan {
   title: string;
   summary: string;
   durationLabel: string;
-  items: GeneratedPlanItem[];
+  phases: GeneratedPhase[];
 }
 
 const PLAN_SCHEMA = {
@@ -29,49 +36,64 @@ const PLAN_SCHEMA = {
     title: { type: "string", description: "The overarching title of the plan." },
     summary: { type: "string", description: "A detailed summary of what the plan achieves and its methodology." },
     durationLabel: { type: "string", description: "Estimated total duration, e.g. '20 days', '4 weeks'." },
-    items: {
+    phases: {
       type: "array",
-      description: "List of structured tasks, milestones, or readings.",
+      description: "Ordered phases of the plan. Each phase must be completable before the next one begins.",
       items: {
         type: "object",
         properties: {
-          ordinal: { type: "integer", description: "The 1-based index order of the item." },
-          groupLabel: { type: "string", description: "The grouping, e.g. 'Week 1', 'Day 3', 'Phase 2'." },
-          type: { type: "string", enum: ["task", "read", "milestone"], description: "The item classification." },
-          title: { type: "string", description: "Short, actionable name of the item." },
-          detail: { type: "string", description: "A clear description of what needs to be done or understood." },
-          resources: {
+          ordinal: { type: "integer", description: "The 1-based order of the phase." },
+          label: { type: "string", description: "Short phase name, e.g. 'Week 1', 'Phase 2: Foundations'." },
+          objective: { type: "string", description: "One sentence describing what this phase achieves." },
+          gate: { type: "string", description: "The concrete exit criteria that proves this phase is done, phrased as a verifiable statement, e.g. 'You can build and deploy a basic Express server with one tested endpoint.'" },
+          items: {
             type: "array",
-            description: "A list of learning resources. Avoid inventing dead URLs, instead provide search queries.",
+            description: "The tasks, readings, and milestones inside this phase. The final item of a phase should usually be a milestone that demonstrates the gate criteria.",
             items: {
               type: "object",
               properties: {
-                label: { type: "string", description: "Name of the article, documentation, course or book." },
-                query: { type: "string", description: "Specific Google/GitHub search query to find this resource." }
+                ordinal: { type: "integer", description: "The 1-based order of the item within its phase." },
+                type: { type: "string", enum: ["task", "read", "milestone"], description: "The item classification." },
+                title: { type: "string", description: "Short, actionable name of the item." },
+                detail: { type: "string", description: "A clear description of what needs to be done or understood." },
+                resources: {
+                  type: "array",
+                  description: "A list of learning resources. Avoid inventing dead URLs, instead provide search queries.",
+                  items: {
+                    type: "object",
+                    properties: {
+                      label: { type: "string", description: "Name of the article, documentation, course or book." },
+                      query: { type: "string", description: "Specific Google/GitHub search query to find this resource." }
+                    },
+                    required: ["label", "query"],
+                    additionalProperties: false
+                  }
+                }
               },
-              required: ["label", "query"],
+              required: ["ordinal", "type", "title", "detail", "resources"],
               additionalProperties: false
             }
           }
         },
-        required: ["ordinal", "groupLabel", "type", "title", "detail", "resources"],
+        required: ["ordinal", "label", "objective", "gate", "items"],
         additionalProperties: false
       }
     }
   },
-  required: ["title", "summary", "durationLabel", "items"],
+  required: ["title", "summary", "durationLabel", "phases"],
   additionalProperties: false
 };
 
 export async function generatePlanFromPrompt(
-  prompt: string, 
+  prompt: string,
   options?: { duration?: string; level?: string }
 ): Promise<GeneratedPlan> {
   const systemPrompt = `You are PlanForge, an expert plan architect and learning specialist.
-Generate a structured, step-by-step plan for the user's goal.
+Generate a structured, phase-gated plan for the user's goal.
 Follow these guidelines:
-- Break the plan down logically into phases, weeks, or days using group labels.
-- For resources, DO NOT invent URLs. Provide a descriptive label and a precise search query (e.g. "React state management official documentation" or "Spring Boot JPA repository guide") that the user can copy-paste or search to find high-quality resources.
+- Break the plan into 3-6 sequential phases. Each phase has an objective and a GATE: concrete, verifiable exit criteria that prove the phase is complete before the next phase should begin.
+- Each phase contains 3-7 items (tasks, readings, milestones). The last item of a phase should usually be a milestone that demonstrates the gate criteria.
+- For resources, DO NOT invent URLs. Provide a descriptive label and a precise search query (e.g. "React state management official documentation") that the user can search to find high-quality resources.
 - Do not output markdown around the JSON. The response must conform exactly to the schema.`;
 
   const durationStr = options?.duration ? `Duration preference: ${options.duration}.` : '';
@@ -109,8 +131,9 @@ export async function refinePlanWithInstructions(
   instruction: string
 ): Promise<GeneratedPlan> {
   const systemPrompt = `You are PlanForge, an expert plan architect.
-You are given an existing plan and a user instruction to modify/refine it.
-Modify the plan based on the instruction. You must preserve the structure, but you can add, remove, rewrite, or reorder items.
+You are given an existing phase-gated plan and a user instruction to modify/refine it.
+Modify the plan based on the instruction. You must preserve the phase/gate structure, but you can add, remove, rewrite, or reorder phases and items.
+IMPORTANT: Keep the titles of items that the instruction does not ask you to change EXACTLY as they are — the user's completion progress is matched by item title.
 For resources, do not invent URLs. Provide a descriptive label and a precise search query.`;
 
   const userContent = `Here is the current plan:
